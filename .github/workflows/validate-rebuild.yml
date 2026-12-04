@@ -228,6 +228,7 @@ jobs:
           cat > /tmp/lfamilia-ci-etc/mysql.cnf <<EOF
           [client]
           host=127.0.0.1
+          port=3306
           user=root
           password=${DB_PASSWORD}
           EOF
