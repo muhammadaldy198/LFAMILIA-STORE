@@ -11,6 +11,8 @@ source "${OPS_ENV_FILE}"
 : "${BACKUP_PASSPHRASE_FILE:?BACKUP_PASSPHRASE_FILE is required}"
 : "${BACKUP_DIR:?BACKUP_DIR is required}"
 : "${BACKUP_RETENTION_DAYS:?BACKUP_RETENTION_DAYS is required}"
+: "${BACKUP_MEDIA_DIR:?BACKUP_MEDIA_DIR is required}"
+[[ -d "${BACKUP_MEDIA_DIR}" ]] || { echo "Backup media directory is missing" >&2; exit 1; }
 
 [[ -r "${MYSQL_DEFAULTS_FILE}" ]] || { echo "MySQL defaults file is not readable" >&2; exit 1; }
 [[ -r "${BACKUP_PASSPHRASE_FILE}" ]] || { echo "Backup passphrase file is not readable" >&2; exit 1; }
@@ -32,6 +34,7 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 base="lfamilia-${stamp}"
 dump="${tmpdir}/database.sql"
 meta="${tmpdir}/metadata.env"
+media_dir="${tmpdir}/media"
 archive="${tmpdir}/${base}.tar.gz"
 encrypted="${BACKUP_DIR}/${base}.tar.gz.enc"
 
@@ -48,9 +51,13 @@ query() {
   echo "orders=$(query 'SELECT COUNT(*) FROM orders')"
   echo "product_packages=$(query 'SELECT COUNT(*) FROM product_packages')"
   echo "paid_total_idr=$(query "SELECT COALESCE(SUM(total_idr),0) FROM orders WHERE status IN ('PAID','PROCESSING','SUCCESS','REFUND')")"
+  echo "media_file_count=$(find "${BACKUP_MEDIA_DIR}" -type f | wc -l | tr -d " ")"
+  echo "media_bytes=$(du -sb "${BACKUP_MEDIA_DIR}" | cut -f1)"
 } > "${meta}"
 
-tar -C "${tmpdir}" -czf "${archive}" database.sql metadata.env
+mkdir -p "${media_dir}"
+cp -a "${BACKUP_MEDIA_DIR}" "${media_dir}/public"
+tar -C "${tmpdir}" -czf "${archive}" database.sql metadata.env media
 openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000   -pass file:"${BACKUP_PASSPHRASE_FILE}" -in "${archive}" -out "${encrypted}"
 
 (
