@@ -38,6 +38,9 @@ openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000   -pass file:"${BACKUP_PASSPHRA
 tar -C "${tmpdir}" -xzf "${tmpdir}/backup.tar.gz"
 
 [[ -r "${tmpdir}/database.sql" && -r "${tmpdir}/metadata.env" ]]   || { echo "Backup archive is incomplete" >&2; exit 1; }
+[[ -d "${tmpdir}/media/public" ]] || { echo "Backup media directory is missing" >&2; exit 1; }
+grep -Eq "^media_file_count=[0-9]+$" "${tmpdir}/metadata.env" || { echo "Backup media count metadata missing" >&2; exit 1; }
+grep -Eq "^media_bytes=[0-9]+$" "${tmpdir}/metadata.env" || { echo "Backup media size metadata missing" >&2; exit 1; }
 grep -Eq '^format_version=1$' "${tmpdir}/metadata.env" || { echo "Unsupported backup metadata" >&2; exit 1; }
 
 mysql --defaults-extra-file="${MYSQL_ADMIN_DEFAULTS_FILE}"   -e "CREATE DATABASE \`${tempdb}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
@@ -66,6 +69,13 @@ for key in users orders product_packages paid_total_idr; do
   [[ -n "${expected[$key]}" ]] || { echo "Missing metadata key: ${key}" >&2; exit 1; }
   [[ "${expected[$key]}" == "${actual[$key]}" ]]     || { echo "Restore verification mismatch for ${key}" >&2; exit 1; }
 done
+
+expected_media_files="$(grep -E "^media_file_count=[0-9]+$" "${tmpdir}/metadata.env" | cut -d= -f2)"
+expected_media_bytes="$(grep -E "^media_bytes=[0-9]+$" "${tmpdir}/metadata.env" | cut -d= -f2)"
+actual_media_files="$(find "${tmpdir}/media/public" -type f | wc -l)"
+actual_media_bytes="$(du -sb "${tmpdir}/media/public" | cut -f1)"
+[[ "${expected_media_files}" == "${actual_media_files}" ]] || { echo "Restore verification mismatch for media file count" >&2; exit 1; }
+[[ "${expected_media_bytes}" == "${actual_media_bytes}" ]] || { echo "Restore verification mismatch for media bytes" >&2; exit 1; }
 
 if [[ "${BACKUP_REQUIRE_REMOTE:-true}" == "true" ]]; then
   command -v rclone >/dev/null 2>&1 || { echo "rclone is required for remote verification" >&2; exit 1; }
